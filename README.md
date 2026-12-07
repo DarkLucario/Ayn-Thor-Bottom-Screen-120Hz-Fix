@@ -1,56 +1,59 @@
-# AYN Thor 120 Hz Bottom Panel Fix (CH13726A)
+# Thor Rescreen - Oled Panel Controller - Top Panel (ICNA3520) Bottom Panel (CH13726A)
 
 ![Version](https://img.shields.io/badge/version-0.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 <a href="https://buymeacoffee.com/darklucario"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
 
-Fix for the **green tint** and **brightness jump** on the AYN Thor's secondary (bottom) 3.92" 1080×1240 AMOLED panel (`ChipWealth CH13726A`) when running in **120 Hz RAM-bypass mode (`B9 00`)**.
-
 > **AI-assisted disclaimer:** this was built with substantial help from AI coding assistants. AI tools helped write and review much of the code, documentation, release notes and promo material. The maintainer directed the work, and tested the results on a real device. Expect bugs, check results before relying on them, and report problems on the Issue Tracker.
+
+Thor Rescreen — Summary
+
+Thor Rescreen (com.thor.fix120hz) is a pure-Rust (std + JNI) Android display gamma tuner for the AYN Thor's Top (ICNA3520 / DSI-1) and Bottom (CH13726A / DSI-2) AMOLED panels, with full touch and controller/D-pad support.
+
+Panel Controls & Curve Structure
+
+All sliders use a 1–100 scale where 75 = Stock (1.000) — values below 75 darken and values above 75 brighten. Both panels are organized into 5 sections with 13 sliders:
+
+Master Brightness: Scales the entire curve uniformly.
+Whites (separated): Red White, Green White, Blue White (peak white: tap 33 on Bottom / brightness index 19 on Top).
+Reds: Red Low, Red Mid, Red High
+Greens: Green Low, Green Mid, Green High
+Blues: Blue Low, Blue Mid, Blue High
+Bottom (CH13726A, 34 taps 0..33): Smooth raised-cosine blend across Low (tap 1) → Mid (tap 9) → High (tap 19) → White (tap 33) (tap 0 fixed at 0).
+Top (ICNA3520, 20 taps 0..19): Hardware registers (9f=0x0a 0xb9..0xbe) are converted into non-inverted brightness space (2047 - reg[19 - j]) so the graph and sliders behave identically to Bottom, blended across Low (0) → Mid (5) → High (11) → White (19).
+Stock Settings & 120 Hz Defaults
+Stock (75 on all sliders):
+Tapping Stock resets all sliders on the active tab to 75 (1.000 stock factory curve: R60/G60/B60 on Bottom, ICNA_STOCK on Top).
+Bottom 120 Hz Fix Defaults:
+Master = 75 | Whites = 51 / 51 / 52 | Reds = 44 / 48 / 51 | Greens = 29 / 40 / 50 | Blues = 36 / 44 / 51
+Corrects the green tint and brightness jump caused by switching CH13726A into 120 Hz (B9 00) mode.
+
+
+Non-Flash vs. Flash DTBO (and Reboots)
+Non-Flash (Live DSI Commands & .sh Scripts):
+Init 120Hz, Apply, Restore 60Hz, Save .sh, and Save Top .sh send MIPI-DSI packets directly to /sys/kernel/debug/dri/0/DSI-2/tx_cmd (Bottom) or DSI-1/tx_cmd (Top) with root (su).
+Takes effect immediately with no reboot and no partition changes.
+Does not persist across reboots or screen sleep/wake: when the panel powers off/on, the kernel's device-tree commands re-run, so you need to tap Init 120Hz (or re-run /data/local/tmp/apply_120hz_fix.sh / /data/local/tmp/apply_top_curve.sh) again.
+Flash DTBO (Persistent Bottom Panel Fix):
+Bake DTBO pulls the active dtbo slot (dtbo_stock.img) and patches qcom,mdss-dsi-bypass-ram-command (120 Hz init + your tuned curve) and qcom,mdss-dsi-ram-command (60 Hz stock) into dtbo_patched.img.
+Flash DTBO writes dtbo_patched.img to /dev/block/bootdevice/by-name/dtbo<slot>. A reboot is required for the flashed DTBO to take effect, after which it persists across reboots and sleep/wake cycles.
+Reflash Stock (inside the Flash DTBO dialog) flashes dtbo_stock.img back to the active dtbo slot to undo the DTBO patch (reboot required).
+Warning: Flashing DTBO
+
+Flashing a dtbo partition carries risk. A bad, corrupted, or incompatible DTBO image can cause a bootloop or blank screen (soft-brick).
+
+Only flash if your bootloader is unlocked and you know how to recover via fastboot.
+Back up dtbo_stock.img off-device before flashing so you can restore it from bootloader mode if needed: fastboot flash dtbo_<slot> dtbo_stock.img
+System 120 Hz / 60 Hz Toggle Limitation
+The stock Android 120 Hz / 60 Hz display toggle cannot properly regulate switching the bottom panel back to 60 Hz once the 120 Hz mode (B9 00) or patched DTBO is active.
+To return the bottom screen to 60 Hz:
+Temporarily (until reboot/sleep): Tap Restore 60Hz in the app.
+Permanently: Open Flash DTBO → Reflash Stock, then reboot.
+
+Fix for the **green tint** and **brightness jump** on the AYN Thor's secondary (bottom) 3.92" 1080×1240 AMOLED panel (`ChipWealth CH13726A`) when running in **120 Hz RAM-bypass mode (`B9 00`)**.
 
 ## How It Works
 
 - On `F0 50`, register `0xB9` controls internal frame RAM (`B9 11` = internal GRAM enabled, neutral grays but capped at ~63 Hz physical refresh; `B9 00` = RAM bypass, true 120 Hz physical refresh but uncalibrated 60 Hz gamma causes a green cast and higher brightness).
 - On `F0 52`, registers `B2–B4` (Red), `B5–B7` (Green), and `B8–BA` (Blue) hold the DDIC's **34-tap 10-bit per-channel gamma curves** (packed as 1 byte of 2-bit MSBs + 4 low bytes per 4 taps).
 - By writing `B9 00` along with a re-scaled 120 Hz `F0 52` gamma table directly over `/sys/kernel/debug/dri/0/DSI-2/tx_cmd`, the panel runs at **true 120 Hz** with calibrated gray/white balance and matched brightness—no host-side LUTs required.
-
-## Requirements
-
-- **Rooted AYN Thor** (Android) with `/sys/kernel/debug/dri/0/DSI-2/tx_cmd` available.
-- **ADB** on your PC (`adb` in `PATH`).
-- **Python 3** with `tkinter` (included with standard Windows Python) if you want to use `live_tuner.py`.
-
-## Files
-
-- `apply_120hz_fix.sh` — Applies `B9 00` (true 120 Hz) and the calibrated `F0 52` `B2–BA` gamma curves to `DSI-2`.
-- `restore_60hz.sh` — Restores `B9 11` and the stock 60 Hz `F0 52` `B2–BA` gamma curves.
-- `live_tuner.py` — Live GUI tuner with **Master Brightness**, **Low Gray (tap 1)**, **Mid Gray (tap 17)**, and **High/White (tap 33)** R/G/B sliders, a live 34-tap curve preview, **Load Saved `.sh`**, **Stock Sliders**, **Restore 60Hz Stock**, **Save `.sh`**, and **Bake to DTBO**.
-- `dtbo_baker.py` — Pure-Python FDT and Qualcomm DTBO image patcher used by `Bake to DTBO`.
-
-## Quick Start
-
-### 1. Apply the pre-tuned 120 Hz fix
-```powershell
-adb push apply_120hz_fix.sh /data/local/tmp/apply_120hz_fix.sh
-adb shell "su -c 'sh /data/local/tmp/apply_120hz_fix.sh'"
-```
-
-### 2. Tune live on your own panel
-Panels vary slightly unit-to-unit. To dial in your own Low/Mid/High gray and brightness balance in real time:
-```powershell
-python live_tuner.py
-```
-1. Click **Init 120Hz (B9 00)** if you just booted or woke the screen.
-2. Adjust the sliders (auto-applies on release).
-3. Click **Save .sh** to overwrite `apply_120hz_fix.sh` with your custom curve.
-
-### 3. Restore stock 60 Hz
-```powershell
-adb push restore_60hz.sh /data/local/tmp/restore_60hz.sh
-adb shell "su -c 'sh /data/local/tmp/restore_60hz.sh'"
-```
-
-## Notes
-
-- Writes to `tx_cmd` are **RAM-only** in the DDIC: a reboot or screen-off/wake cycle that re-runs the panel init sequence will reset `B9` and `F0 52` back to stock defaults.
-- To run `apply_120hz_fix.sh` on boot via Magisk, place a copy in `/data/adb/service.d/` (`chmod 755`) with a `sleep 15` at the top so `DSI-2` is initialized first.
