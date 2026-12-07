@@ -1,5 +1,6 @@
 package com.thor.fix120hz;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -142,17 +143,25 @@ public class MainActivity extends Activity {
         stockCurves = nativeStockCurves();
         topStockCurves = nativeTopStockCurves();
 
+        ActionBar ab = getActionBar();
+        if (ab != null) {
+            TextView abTitle = new TextView(this);
+            abTitle.setText("Thor Rescreen");
+            abTitle.setTextSize(19f);
+            abTitle.setTextColor(0xFFFFFFFF);
+            abTitle.setGravity(Gravity.CENTER);
+            ab.setDisplayShowCustomEnabled(true);
+            ab.setDisplayShowTitleEnabled(false);
+            ab.setCustomView(abTitle, new ActionBar.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
+            ));
+        }
+
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(28, 28, 28, 28);
         scroll.addView(root);
-
-        TextView title = new TextView(this);
-        title.setText("Thor Rescreen");
-        title.setTextSize(19f);
-        title.setPadding(0, 0, 0, 10);
-        root.addView(title);
 
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -161,8 +170,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        tabLp.bottomMargin = 12;
+        tabLp.bottomMargin = 4;
         root.addView(tabRow, tabLp);
+
+        addDivider(root);
 
         curveView = new CurveView(this);
         curveView.setFocusable(false);
@@ -179,7 +190,7 @@ public class MainActivity extends Activity {
             "Blue Low", "Blue Mid", "Blue High", "Blue White"
         };
         String[] sectionTitles = new String[]{
-            "Master Brightness", "Whites", "Reds", "Greens", "Blues"
+            "Master Brightness", "White", "Red", "Green", "Blue"
         };
         int[][] sectionIndices = new int[][]{
             new int[]{0},
@@ -191,14 +202,7 @@ public class MainActivity extends Activity {
 
         for (int sec = 0; sec < sectionTitles.length; sec++) {
             if (sec > 0) {
-                android.view.View div = new android.view.View(this);
-                div.setBackgroundColor(0xFF333340);
-                LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 2
-                );
-                divLp.topMargin = 14;
-                divLp.bottomMargin = 10;
-                root.addView(div, divLp);
+                addDivider(root);
             }
             TextView secHdr = new TextView(this);
             secHdr.setText(sectionTitles[sec]);
@@ -256,6 +260,8 @@ public class MainActivity extends Activity {
             }
         }
 
+        addDivider(root);
+
         autoBox = new CheckBox(this);
         autoBox.setText("Live apply while dragging");
         autoBox.setChecked(true);
@@ -287,6 +293,8 @@ public class MainActivity extends Activity {
             syncWakeCommands();
         });
         root.addView(wakeBox);
+
+        addDivider(root);
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
@@ -394,6 +402,17 @@ public class MainActivity extends Activity {
         sld.addState(new int[]{-android.R.attr.state_enabled}, activeTab);
         sld.addState(new int[]{}, normal);
         return sld;
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View div = new View(this);
+        div.setBackgroundColor(0xFF333340);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 2
+        );
+        divLp.topMargin = 14;
+        divLp.bottomMargin = 10;
+        parent.addView(div, divLp);
     }
 
     private Button addBtn(LinearLayout parent, String label, Runnable action) {
