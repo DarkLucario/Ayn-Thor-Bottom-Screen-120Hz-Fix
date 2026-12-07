@@ -1,4 +1,5 @@
-# Thor Rescreen - Oled Panel Controller - Top Panel (ICNA3520) Bottom Panel (CH13726A)
+# Thor Rescreen - Oled Panel Controller
+Top Panel (ICNA3520) Bottom Panel (CH13726A)
 
 ![Version](https://img.shields.io/badge/version-0.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
