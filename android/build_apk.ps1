@@ -64,7 +64,7 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-$outApk = "$root\thor-120hz-fix.apk"
+$outApk = "$root\ThorRescreen.apk"
 & "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:android --key-pass pass:android --out $outApk "$build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
