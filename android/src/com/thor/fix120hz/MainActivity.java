@@ -170,10 +170,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        tabLp.bottomMargin = 4;
+        tabLp.bottomMargin = 26;
         root.addView(tabRow, tabLp);
-
-        addDivider(root);
 
         curveView = new CurveView(this);
         curveView.setFocusable(false);
