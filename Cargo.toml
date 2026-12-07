@@ -1,0 +1,16 @@
+[package]
+name = "thor-120hz"
+version = "0.1.0"
+edition = "2021"
+description = "AYN Thor CH13726A 120Hz RAM-bypass gamma tuner and DTBO patcher"
+
+[lib]
+name = "thor_120hz"
+crate-type = ["rlib", "cdylib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,2 @@
+# Set CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER or run android/build_apk.ps1,
+# which auto-detects the Android NDK linker from %LOCALAPPDATA%\Android\Sdk\ndk.
