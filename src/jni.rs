@@ -435,16 +435,16 @@ pub unsafe extern "C" fn Java_com_thor_fix120hz_MainActivity_nativeTopParseShCur
             let vals = [
                 1.0,
                 br[0] as f64 / bs[0] as f64,
-                br[5] as f64 / bs[5] as f64,
-                br[11] as f64 / bs[11] as f64,
+                br[9] as f64 / bs[9] as f64,
+                br[9] as f64 / bs[9] as f64,
                 br[19] as f64 / bs[19] as f64,
                 bg[0] as f64 / bs[0] as f64,
-                bg[5] as f64 / bs[5] as f64,
-                bg[11] as f64 / bs[11] as f64,
+                bg[9] as f64 / bs[9] as f64,
+                bg[9] as f64 / bs[9] as f64,
                 bg[19] as f64 / bs[19] as f64,
                 bb[0] as f64 / bs[0] as f64,
-                bb[5] as f64 / bs[5] as f64,
-                bb[11] as f64 / bs[11] as f64,
+                bb[9] as f64 / bs[9] as f64,
+                bb[9] as f64 / bs[9] as f64,
                 bb[19] as f64 / bs[19] as f64,
             ];
             new_double_array(env, &vals)

@@ -257,25 +257,21 @@ pub fn scale_icna_curve_3pt(
     stock: &[u16; 20],
     low_s: f64,
     mid_s: f64,
-    high_s: f64,
+    _high_s: f64,
     white_s: f64,
     master: f64,
 ) -> [u16; 20] {
-    // Non-inverted brightness space: Low (0), Mid (5), High (11), White (19)
+    // Non-inverted brightness space: Low (0), Mid (9), White (19)
     let mut bright = [0u16; 20];
     for j in 0..20 {
-        let s = if j <= 5 {
-            let u = j as f64 / 5.0;
+        let s = if j <= 9 {
+            let u = j as f64 / 9.0;
             let w = 0.5 - 0.5 * (PI * u).cos();
             low_s + (mid_s - low_s) * w
-        } else if j <= 11 {
-            let u = (j - 5) as f64 / 6.0;
-            let w = 0.5 - 0.5 * (PI * u).cos();
-            mid_s + (high_s - mid_s) * w
         } else {
-            let u = (j - 11) as f64 / 8.0;
+            let u = (j - 9) as f64 / 10.0;
             let w = 0.5 - 0.5 * (PI * u).cos();
-            high_s + (white_s - high_s) * w
+            mid_s + (white_s - mid_s) * w
         } * master;
         let base_b = 2047u16.saturating_sub(stock[19 - j]) as f64;
         let b = (base_b * s).round().clamp(0.0, 2047.0) as u16;
