@@ -9,7 +9,7 @@ Top Panel (ICNA3520) Bottom Panel (CH13726A)
 
 Thor Rescreen — Summary
 
-Thor Rescreen (com.thor.fix120hz) is a pure-Rust (std + JNI) Android display gamma tuner for the AYN Thor's Top (ICNA3520 / DSI-1) and Bottom (CH13726A / DSI-2) AMOLED panels, with full touch and controller/D-pad support.
+Thor Rescreen (com.thor.fix120hz) is a pure-Rust (std + JNI) Android display gamma tuner for the AYN Thor's Top (ICNA3520 / DSI-1) and Bottom (CH13726A / DSI-2) AMOLED panels, with full touch and controller/D-pad support. The Live Editor requires root access, the script method does not.
 
 Panel Controls & Curve Structure
 
