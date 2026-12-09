@@ -7,10 +7,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -41,7 +43,10 @@ public class MainActivity extends Activity {
 
     private static final int REQUEST_SAVE_SH = 4101;
     private static final int REQUEST_LOAD_SH = 4102;
+    private static final String PREF_BOTTOM_CURVE = "bottom_curve_values_v1";
+    private static final String PREF_TOP_CURVE = "top_curve_values_v1";
     private String pendingShScript;
+    private boolean pendingLoadTop;
 
     private native int[] nativeStockCurves();
     private native int[] nativeComputeCurves(
@@ -138,6 +143,9 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         stockCurves = nativeStockCurves();
         topStockCurves = nativeTopStockCurves();
+        SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        restoreCurveValues(prefs.getString(PREF_BOTTOM_CURVE, null), valsBottom);
+        restoreCurveValues(prefs.getString(PREF_TOP_CURVE, null), valsTop);
 
         ActionBar ab = getActionBar();
         if (ab != null) {
@@ -239,6 +247,8 @@ public class MainActivity extends Activity {
                         if (fromUser) {
                             int[] cur = activeVals();
                             cur[idx] = progress + 1;
+                            persistCurveValues(isTopTab);
+                            syncWakeCommands();
                             valLabels[idx].setText(String.valueOf(cur[idx]));
                             refreshPlot();
                             if (autoBox.isChecked()) requestLiveApply();
@@ -258,7 +268,9 @@ public class MainActivity extends Activity {
 
         autoBox = new CheckBox(this);
         autoBox.setText("Live apply while dragging");
-        autoBox.setChecked(true);
+        autoBox.setChecked(prefs.getBoolean("live_apply", true));
+        autoBox.setOnCheckedChangeListener((button, checked) ->
+            prefs.edit().putBoolean("live_apply", checked).apply());
         autoBox.setFocusable(true);
         autoBox.setOnFocusChangeListener((v, hasFocus) ->
             autoBox.setBackgroundColor(hasFocus ? 0xFF28324A : 0x00000000));
@@ -317,7 +329,7 @@ public class MainActivity extends Activity {
         root.addView(statusText);
 
         setContentView(scroll);
-        switchTab(false);
+        switchTab(prefs.getBoolean("active_top_tab", false));
         bars[0].requestFocus();
         syncWakeCommands();
         if (bgBox.isChecked()) updateBgService(true);
@@ -425,6 +437,7 @@ public class MainActivity extends Activity {
 
     private void switchTab(boolean top) {
         isTopTab = top;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("active_top_tab", top).apply();
         tabBottomBtn.setEnabled(top);
         tabTopBtn.setEnabled(!top);
         initBtn.setVisibility(top ? android.view.View.GONE : android.view.View.VISIBLE);
@@ -466,6 +479,42 @@ public class MainActivity extends Activity {
         refreshPlot();
     }
 
+    private void restoreCurveValues(String saved, int[] destination) {
+        if (saved == null) return;
+        String[] values = saved.split(",");
+        if (values.length != destination.length) return;
+        int[] restored = new int[destination.length];
+        try {
+            for (int i = 0; i < values.length; i++) {
+                restored[i] = Integer.parseInt(values[i]);
+                if (restored[i] < 1 || restored[i] > 100) return;
+            }
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        System.arraycopy(restored, 0, destination, 0, destination.length);
+    }
+
+    private void persistCurveValues(boolean top) {
+        StringBuilder encoded = new StringBuilder();
+        int[] values = top ? valsTop : valsBottom;
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) encoded.append(',');
+            encoded.append(values[i]);
+        }
+        getPreferences(MODE_PRIVATE).edit()
+            .putString(top ? PREF_TOP_CURVE : PREF_BOTTOM_CURVE, encoded.toString())
+            .apply();
+    }
+
+    private int[] profileValues(double[] parsed) {
+        int[] values = new int[13];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = Math.max(1, Math.min(100, (int) Math.round(parsed[i] * 75.0)));
+        }
+        return values;
+    }
+
     private void requestLiveApply() {
         if (busy) {
             pendingLive = true;
@@ -491,6 +540,18 @@ public class MainActivity extends Activity {
         }));
     }
 
+    private String withPanelReadinessCheck(boolean top, String command) {
+        String tx = top
+            ? "/sys/kernel/debug/dri/0/DSI-1/tx_cmd"
+            : "/sys/kernel/debug/dri/0/DSI-2/tx_cmd";
+        String panel = top ? "Top DSI-1" : "Bottom DSI-2";
+        return "( set -e; "
+            + "if [ \"$(id -u)\" != 0 ]; then echo 'Root access was not granted'; exit 10; fi; "
+            + "if [ ! -e '" + tx + "' ]; then echo '" + panel + " command interface is missing'; exit 11; fi; "
+            + "if [ ! -w '" + tx + "' ]; then echo '" + panel + " command interface is not writable'; exit 12; fi; "
+            + command + " )";
+    }
+
     private void applyCurve(boolean withInit) {
         int[] v = activeVals();
         syncWakeCommands();
@@ -501,7 +562,7 @@ public class MainActivity extends Activity {
                 s(v, 5), s(v, 6), s(v, 7), s(v, 8),
                 s(v, 9), s(v, 10), s(v, 11), s(v, 12)
             );
-            runSu(cmd, "Applied Top (ICNA3520) curve");
+            runSu(withPanelReadinessCheck(true, cmd), "Applied Top (ICNA3520) curve");
         } else {
             String cmd = nativeBuildApplyCmd(
                 s(v, 0),
@@ -510,17 +571,19 @@ public class MainActivity extends Activity {
                 s(v, 9), s(v, 10), s(v, 11), s(v, 12),
                 withInit
             );
-            runSu(cmd, withInit ? "Initialized 120Hz (B9 00) + curve" : "Applied F0=52 curve");
+            runSu(withPanelReadinessCheck(false, cmd), withInit ? "Initialized 120Hz (B9 00) + curve" : "Applied F0=52 curve");
         }
     }
 
     private void restore60Hz() {
-        runSu(nativeBuildRestore60Cmd(), "Restored 60Hz (B9 11) + stock curve");
+        runSu(withPanelReadinessCheck(false, nativeBuildRestore60Cmd()), "Restored 60Hz (B9 11) + stock curve");
     }
 
     private void resetStock() {
         int[] v = activeVals();
         for (int i = 0; i < 13; i++) v[i] = 75;
+        persistCurveValues(isTopTab);
+        syncWakeCommands();
         syncSliders();
         if (autoBox.isChecked()) applyCurve(false);
         else statusText.setText("Sliders reset to stock (75)");
@@ -565,6 +628,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadSaved() {
+        pendingLoadTop = isTopTab;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -592,12 +656,55 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> statusText.setText(result == null ? "Saved profile to " + uri : "Save failed: " + result));
             }).start();
         } else if (requestCode == REQUEST_LOAD_SH) {
-            loadShFile(uri);
+            loadShFile(uri, pendingLoadTop);
         }
     }
 
-    private void loadShFile(final Uri uri) {
-        final boolean top = isTopTab;
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) {}
+        String segment = uri.getLastPathSegment();
+        return segment != null ? segment : "Selected profile";
+    }
+
+    private String profileSummary(int[] values) {
+        return "Master: " + values[0] + "\n"
+            + "Red (low / mid / high / white): " + values[1] + " / " + values[2] + " / " + values[3] + " / " + values[4] + "\n"
+            + "Green (low / mid / high / white): " + values[5] + " / " + values[6] + " / " + values[7] + " / " + values[8] + "\n"
+            + "Blue (low / mid / high / white): " + values[9] + " / " + values[10] + " / " + values[11] + " / " + values[12];
+    }
+
+    private void acceptLoadedProfile(boolean top, double[] parsed, boolean applyNow) {
+        if (isTopTab != top) switchTab(top);
+        int[] destination = top ? valsTop : valsBottom;
+        int[] values = profileValues(parsed);
+        System.arraycopy(values, 0, destination, 0, destination.length);
+        persistCurveValues(top);
+        syncWakeCommands();
+        syncSliders();
+        if (applyNow) applyCurve(false);
+        else statusText.setText("Profile loaded into sliders; no command sent");
+    }
+
+    private void showProfilePreview(boolean top, String name, double[] parsed) {
+        int[] values = profileValues(parsed);
+        String panel = top ? "Top (ICNA3520)" : "Bottom (CH13726A)";
+        new AlertDialog.Builder(this)
+            .setTitle("Preview " + name)
+            .setMessage("Target panel: " + panel + "\n\n" + profileSummary(values)
+                + "\n\nChoose whether to apply this profile now or only load its values into the sliders.")
+            .setPositiveButton("Apply Profile", (dialog, which) -> acceptLoadedProfile(top, parsed, true))
+            .setNegativeButton("Load Only", (dialog, which) -> acceptLoadedProfile(top, parsed, false))
+            .setNeutralButton("Cancel", null)
+            .show();
+    }
+
+    private void loadShFile(final Uri uri, final boolean top) {
+        final String name = displayName(uri);
         new Thread(() -> {
             String err = null;
             double[] parsed = null;
@@ -621,103 +728,233 @@ public class MainActivity extends Activity {
                     statusText.setText("Load failed: " + fErr);
                     return;
                 }
-                int[] dst = top ? valsTop : valsBottom;
-                for (int i = 0; i < 13; i++) {
-                    dst[i] = Math.max(1, Math.min(100, (int) Math.round(fParsed[i] * 75.0)));
-                }
-                syncSliders();
-                if (autoBox.isChecked()) applyCurve(false);
-                else statusText.setText("Loaded selected profile");
+                showProfilePreview(top, name, fParsed);
             });
         }).start();
     }
 
-    private void bakeDtbo() {
+    private static final class DtboTarget {
+        final String slot;
+        final String device;
+        final long size;
+
+        DtboTarget(String slot, String device, long size) {
+            this.slot = slot;
+            this.device = device;
+            this.size = size;
+        }
+    }
+
+    private String runSuCapture(String command) throws Exception {
+        Process process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) output.append(line).append('\n');
+        }
+        int exit = process.waitFor();
+        String text = output.toString().trim();
+        if (exit != 0) throw new IllegalStateException(text.isEmpty() ? "Root command failed (exit " + exit + ")" : text);
+        return text;
+    }
+
+    private DtboTarget activeDtboTarget() throws Exception {
+        String info = runSuCapture(
+            "set -e; SLOT=$(getprop ro.boot.slot_suffix); "
+            + "case \"$SLOT\" in _a|_b) ;; *) echo 'Could not identify active A/B slot'; exit 20;; esac; "
+            + "DEV=/dev/block/bootdevice/by-name/dtbo${SLOT}; "
+            + "[ -b \"$DEV\" ] || { echo 'Active DTBO block device is missing'; exit 21; }; "
+            + "REAL=$(readlink \"$DEV\"); BASE=${REAL##*/}; "
+            + "SECTORS=$(cat \"/sys/class/block/$BASE/size\"); "
+            + "case \"$SECTORS\" in ''|*[!0-9]*) echo 'Could not read DTBO partition size'; exit 22;; esac; "
+            + "SIZE=$((SECTORS * 512)); "
+            + "echo \"$SLOT $DEV $SIZE\""
+        );
+        String[] fields = info.split("\\s+");
+        if (fields.length != 3 || !("_a".equals(fields[0]) || "_b".equals(fields[0]))) {
+            throw new IllegalStateException("Could not read active DTBO slot and partition size: " + info);
+        }
+        long size;
+        try { size = Long.parseLong(fields[2]); }
+        catch (NumberFormatException e) { throw new IllegalStateException("Invalid DTBO partition size: " + info); }
+        if (size < 32) throw new IllegalStateException("DTBO partition is too small: " + size + " bytes");
+        return new DtboTarget(fields[0], fields[1], size);
+    }
+
+    private File dtboFile(String kind, String slot, String extension) {
         File dir = getExternalFilesDir(null);
         if (dir == null) dir = getFilesDir();
-        final String stockPath = new File(dir, "dtbo_stock.img").getAbsolutePath();
-        final String patchedPath = new File(dir, "dtbo_patched.img").getAbsolutePath();
-        final String dtsiPath = new File(dir, "dtbo_patch_commands.dtsi").getAbsolutePath();
+        return new File(dir, "dtbo_" + kind + slot + extension);
+    }
 
-        statusText.setText("Pulling & baking DTBO in Rust...");
+    private void bakeDtbo() {
+        statusText.setText("Checking root, active slot, and DTBO partition...");
         new Thread(() -> {
             String msg;
+            DtboTarget target = null;
+            File stock = null;
+            File patched = null;
+            File dtsi = null;
             try {
-                String cmd = "SLOT=$(getprop ro.boot.slot_suffix); dd if=/dev/block/bootdevice/by-name/dtbo${SLOT} of='" + stockPath + "' && chmod 644 '" + stockPath + "'";
-                Process p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
-                int code = p.waitFor();
-                if (code != 0) {
-                    msg = "ERR: su dd failed (exit " + code + ")";
-                } else {
-                    msg = nativeBakeDtbo(
-                        stockPath, patchedPath, dtsiPath,
-                        s(valsBottom, 0),
-                        s(valsBottom, 1), s(valsBottom, 2), s(valsBottom, 3), s(valsBottom, 4),
-                        s(valsBottom, 5), s(valsBottom, 6), s(valsBottom, 7), s(valsBottom, 8),
-                        s(valsBottom, 9), s(valsBottom, 10), s(valsBottom, 11), s(valsBottom, 12)
-                    );
+                target = activeDtboTarget();
+                stock = dtboFile("stock", target.slot, ".img");
+                File stockTemp = dtboFile("stock", target.slot, ".img.tmp");
+                patched = dtboFile("patched", target.slot, ".img");
+                dtsi = dtboFile("patch_commands", target.slot, ".dtsi");
+                if (patched.exists() && !patched.delete()) throw new IllegalStateException("Could not remove the previous patched image");
+
+                runSuCapture("set -e; dd if='" + target.device + "' of='" + stockTemp.getAbsolutePath() + "' bs=1M; chmod 644 '" + stockTemp.getAbsolutePath() + "'");
+                if (stockTemp.length() != target.size || !isValidDtboMagic(stockTemp, target.size, true)) {
+                    stockTemp.delete();
+                    throw new IllegalStateException("The stock backup failed validation; the partition was not changed");
                 }
+                if (!stockTemp.renameTo(stock)) {
+                    stockTemp.delete();
+                    throw new IllegalStateException("Could not finalize the validated stock backup");
+                }
+
+                msg = nativeBakeDtbo(
+                    stock.getAbsolutePath(), patched.getAbsolutePath(), dtsi.getAbsolutePath(),
+                    s(valsBottom, 0),
+                    s(valsBottom, 1), s(valsBottom, 2), s(valsBottom, 3), s(valsBottom, 4),
+                    s(valsBottom, 5), s(valsBottom, 6), s(valsBottom, 7), s(valsBottom, 8),
+                    s(valsBottom, 9), s(valsBottom, 10), s(valsBottom, 11), s(valsBottom, 12)
+                );
+                int propertyCount = bakedPropertyCount(msg);
+                if (propertyCount < 2) {
+                    patched.delete();
+                    throw new IllegalStateException(msg.startsWith("ERR:") ? msg : "DTBO patch did not update both panel command properties; image rejected");
+                }
+                if (!isValidDtboMagic(patched, target.size, false)) {
+                    patched.delete();
+                    throw new IllegalStateException("Patched image failed size or magic validation");
+                }
+                msg = "Validated: " + propertyCount + " panel command properties updated";
             } catch (Exception e) {
-                msg = "ERR: " + e.getMessage();
+                msg = "DTBO bake failed: " + e.getMessage();
             }
-            final String fMsg = msg;
+            final String result = msg;
+            final DtboTarget fTarget = target;
+            final File fStock = stock;
+            final File fPatched = patched;
+            final File fDtsi = dtsi;
             runOnUiThread(() -> {
-                statusText.setText(fMsg);
+                statusText.setText(result);
+                String details = result;
+                if (fTarget != null) {
+                    details += "\n\nActive slot: " + fTarget.slot + "\nPartition size: " + fTarget.size + " bytes"
+                        + "\nStock backup: " + (fStock != null && isValidDtboMagic(fStock, fTarget.size, true) ? "VALID" : "not valid")
+                        + (fStock != null ? "\n" + fStock.getAbsolutePath() : "")
+                        + "\nPatched image: " + (fPatched != null && isValidDtboMagic(fPatched, fTarget.size, false) ? "VALID" : "not valid")
+                        + (fDtsi != null ? "\nCommands: " + fDtsi.getAbsolutePath() : "")
+                        + "\n\nCopy the stock backup off-device before flashing so it is available for recovery.";
+                }
                 new AlertDialog.Builder(this)
-                    .setTitle("Bake DTBO (Not Flashed)")
-                    .setMessage(fMsg + "\n\nBackup: " + stockPath + "\nDTSI: " + dtsiPath)
+                    .setTitle("DTBO Bake Preflight")
+                    .setMessage(details)
                     .setPositiveButton("OK", null)
                     .show();
             });
         }).start();
     }
 
-    private boolean isValidDtboMagic(File f) {
-        if (!f.exists()) return false;
+    private int bakedPropertyCount(String result) {
+        if (result == null || !result.startsWith("OK: Baked ")) return 0;
+        int start = "OK: Baked ".length();
+        int end = result.indexOf(" properties", start);
+        if (end < 0) return 0;
+        try { return Integer.parseInt(result.substring(start, end)); }
+        catch (NumberFormatException ignored) { return 0; }
+    }
+
+    private boolean isValidDtboMagic(File f, long maxSize, boolean requireFullBackup) {
+        if (f == null || !f.isFile() || f.length() < 32 || f.length() > maxSize) return false;
+        if (requireFullBackup && f.length() != maxSize) return false;
         try (FileInputStream fis = new FileInputStream(f)) {
-            byte[] hdr = new byte[4];
-            return fis.read(hdr) == 4 && hdr[0] == (byte) 0xD7 && hdr[1] == (byte) 0xB7 && hdr[2] == (byte) 0xAB && hdr[3] == (byte) 0x1E;
+            byte[] hdr = new byte[8];
+            if (fis.read(hdr) != hdr.length || hdr[0] != (byte) 0xD7 || hdr[1] != (byte) 0xB7
+                || hdr[2] != (byte) 0xAB || hdr[3] != (byte) 0x1E) return false;
+            long totalSize = ((long) (hdr[4] & 0xFF) << 24) | ((long) (hdr[5] & 0xFF) << 16)
+                | ((long) (hdr[6] & 0xFF) << 8) | (long) (hdr[7] & 0xFF);
+            return totalSize >= 32 && totalSize <= f.length();
         } catch (Exception e) {
             return false;
         }
     }
 
     private void confirmFlashDtbo() {
-        File dir = getExternalFilesDir(null);
-        if (dir == null) dir = getFilesDir();
-        final File stockFile = new File(dir, "dtbo_stock.img");
-        final File patchedFile = new File(dir, "dtbo_patched.img");
-        boolean hasStock = isValidDtboMagic(stockFile);
-        boolean hasPatched = isValidDtboMagic(patchedFile);
+        statusText.setText("Checking root, active slot, backup, and patched image...");
+        new Thread(() -> {
+            DtboTarget target = null;
+            String error = null;
+            try { target = activeDtboTarget(); }
+            catch (Exception e) { error = e.getMessage(); }
+            final DtboTarget checkedTarget = target;
+            final String checkedError = error;
+            runOnUiThread(() -> {
+                if (checkedError != null) {
+                    statusText.setText("DTBO preflight failed: " + checkedError);
+                    new AlertDialog.Builder(this).setTitle("DTBO Preflight Failed")
+                        .setMessage(checkedError).setPositiveButton("OK", null).show();
+                    return;
+                }
+                showDtboFlashDialog(checkedTarget);
+            });
+        }).start();
+    }
+
+    private void showDtboFlashDialog(DtboTarget target) {
+        final File stockFile = dtboFile("stock", target.slot, ".img");
+        final File patchedFile = dtboFile("patched", target.slot, ".img");
+        boolean hasStock = isValidDtboMagic(stockFile, target.size, true);
+        boolean hasPatched = isValidDtboMagic(patchedFile, target.size, false);
         if (!hasStock && !hasPatched) {
-            statusText.setText("Tap 'Bake DTBO' first before flashing.");
+            statusText.setText("No valid backup or patch for active slot " + target.slot + ". Bake DTBO first.");
             return;
         }
+        String backupStatus = hasStock
+            ? "VALID · " + stockFile.length() + " bytes · " + stockFile.getAbsolutePath()
+            : "MISSING OR INVALID for slot " + target.slot;
+        String patchStatus = hasPatched
+            ? "VALID · " + patchedFile.length() + " bytes"
+            : "MISSING OR INVALID for slot " + target.slot;
         AlertDialog.Builder dlg = new AlertDialog.Builder(this)
             .setTitle("WARNING: Flash DTBO?")
             .setMessage(
                 "FLASHING A KERNEL/DTBO PARTITION CARRIES RISK:\n"
                 + "• A bad or incompatible DTBO can cause a bootloop or blank screen (soft-brick).\n"
                 + "• Only proceed if your bootloader is unlocked and you know how to recover via fastboot.\n"
-                + "• Copy your backup off-device first so you can run: fastboot flash dtbo_<slot> dtbo_stock.img\n\n"
-                + "Patched: " + (hasPatched ? patchedFile.length() + " bytes" : "not baked") + "\n"
-                + "Stock backup: " + (hasStock ? stockFile.getAbsolutePath() : "missing") + "\n\n"
+                + "Active slot: " + target.slot + "\nPartition: " + target.device + " (" + target.size + " bytes)\n\n"
+                + "Stock backup: " + backupStatus + "\nPatched image: " + patchStatus + "\n\n"
+                + "Copy the stock backup off-device before flashing. Recovery command: fastboot flash dtbo" + target.slot + " dtbo_stock" + target.slot + ".img\n\n"
                 + "Reboot required after flashing."
             )
             .setNegativeButton("Cancel", null);
         if (hasStock) {
             dlg.setNeutralButton("Reflash Stock", (d, w) ->
-                flashDtbo(stockFile.getAbsolutePath(), "Reflashed dtbo_stock.img! Reboot to restore stock."));
+                flashDtbo(stockFile, target, true, "Restored stock DTBO to slot " + target.slot + ". Reboot to finish."));
         }
-        if (hasPatched) {
+        if (hasStock && hasPatched) {
             dlg.setPositiveButton("I Understand, Flash Now", (d, w) ->
-                flashDtbo(patchedFile.getAbsolutePath(), "Flashed dtbo_patched.img! Reboot to apply."));
+                flashDtbo(patchedFile, target, false, "Flashed patched DTBO to slot " + target.slot + ". Reboot to apply."));
         }
         dlg.show();
     }
 
-    private void flashDtbo(String imgPath, String okMsg) {
-        String cmd = "SLOT=$(getprop ro.boot.slot_suffix); dd if='" + imgPath + "' of=/dev/block/bootdevice/by-name/dtbo${SLOT} && sync";
+    private void flashDtbo(File image, DtboTarget target, boolean fullPartition, String okMsg) {
+        String imagePath = image.getAbsolutePath();
+        String cmd = "( set -e; SLOT=$(getprop ro.boot.slot_suffix); "
+            + "[ \"$SLOT\" = '" + target.slot + "' ] || { echo 'Active slot changed; bake and review again'; exit 30; }; "
+            + "DEV='" + target.device + "'; [ -b \"$DEV\" ] || { echo 'DTBO block device missing'; exit 31; }; "
+            + "REAL=$(readlink \"$DEV\"); BASE=${REAL##*/}; SECTORS=$(cat \"/sys/class/block/$BASE/size\"); "
+            + "case \"$SECTORS\" in ''|*[!0-9]*) echo 'Could not read DTBO partition size'; exit 32;; esac; "
+            + "SIZE=$((SECTORS * 512)); [ \"$SIZE\" = '" + target.size + "' ] || { echo 'DTBO partition size changed'; exit 32; }; "
+            + "IMAGE='" + imagePath.replace("'", "'\\''") + "'; [ -r \"$IMAGE\" ] || { echo 'Image is not readable'; exit 33; }; "
+            + "IMAGE_SIZE=$(stat -c%s \"$IMAGE\"); "
+            + (fullPartition
+                ? "[ \"$IMAGE_SIZE\" = \"$SIZE\" ] || { echo 'Stock backup size mismatch'; exit 34; }; "
+                : "[ \"$IMAGE_SIZE\" -le \"$SIZE\" ] || { echo 'Patched image exceeds partition size'; exit 35; }; ")
+            + "dd if=\"$IMAGE\" of=\"$DEV\" bs=1M; sync )";
         runSu(cmd, okMsg);
     }
 }

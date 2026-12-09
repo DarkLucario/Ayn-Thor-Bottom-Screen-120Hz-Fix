@@ -73,6 +73,6 @@ Balances 120 Hz Color & Brightness Without Host LUTs: apply_120hz_fix.sh switche
 
 Live Tuning & Permanent DTBO Baking (live_tuner.py + dtbo_baker.py):
 
-Live Tuner: Provides Master Brightness and Low / Mid / High White. (taps 1, 17, 33) R/G/B sliders with a live 34-tap curve preview that pushes updates in real time without screen-off flicker.
-Save / Load .sh: Save opens Android's system file picker so the script can be placed in Downloads or another shared folder visible to regular file explorers. Load opens the same picker to select a saved profile from shared storage.
-Bake to DTBO: Exports a .dtsi snippet and rebuilds a patched dtbo_patched<slot>.img (backing up dtbo_stock<slot>.img first) so the F0 52 gamma tables can be flashed permanently into qcom,mdss-dsi-bypass-ram-command and qcom,mdss-dsi-ram-command.
+Live Tuner: Provides Master Brightness and Low / Mid / High / White R/G/B sliders with a live curve preview. Bottom and Top slider values, selected panel, and live-apply preference are saved locally and restored when the app reopens. Before sending panel commands, the app checks that root was granted and that the selected panel command interface exists and is writable.
+Save / Load .sh: Save opens Android's system file picker so the script can be placed in Downloads or another shared folder visible to regular file explorers. Load previews the filename, target panel, and slider values, then lets you apply the profile or load it into the sliders without immediately sending display commands.
+Bake / Flash DTBO: Bake identifies the active A/B slot, checks the partition size, validates a full stock backup, and rejects a patch unless both panel command properties were updated. Flash rechecks the active slot, partition size, backup, and image before writing. Export the stock backup off-device before flashing so it is available for fastboot recovery.

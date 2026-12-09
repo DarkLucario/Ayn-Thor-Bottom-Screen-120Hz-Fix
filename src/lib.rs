@@ -40,4 +40,49 @@ mod tests {
         assert_eq!(g, g2);
         assert_eq!(b, b2);
     }
+
+    #[test]
+    fn top_sh_roundtrip_parse() {
+        let params = gamma::TuneParams::default();
+        let (r, g, b) = gamma::generate_icna_curves(params);
+        let commands = gamma::build_icna_gamma_cmds(&r, &g, &b);
+        let script: String = commands
+            .iter()
+            .map(|command| format!("echo \"{}\" > \"$TX\"\n", gamma::format_tx_cmd(command)))
+            .collect();
+        let (parsed_r, parsed_g, parsed_b) = gamma::parse_top_sh_curves(&script).unwrap();
+        assert_eq!(r, parsed_r);
+        assert_eq!(g, parsed_g);
+        assert_eq!(b, parsed_b);
+    }
+
+    #[test]
+    fn malformed_shell_profiles_are_rejected() {
+        assert!(gamma::parse_sh_curves("#!/system/bin/sh\necho not-a-packet\n").is_err());
+        assert!(gamma::parse_top_sh_curves("#!/system/bin/sh\necho not-a-packet\n").is_err());
+    }
+
+    #[test]
+    fn generated_curves_clamp_and_stay_monotonic() {
+        let params = gamma::TuneParams {
+            master: 4.0,
+            r_low: 4.0,
+            r_mid: 4.0,
+            r_high: 4.0,
+            r_white: 4.0,
+            g_low: 4.0,
+            g_mid: 4.0,
+            g_high: 4.0,
+            g_white: 4.0,
+            b_low: 4.0,
+            b_mid: 4.0,
+            b_high: 4.0,
+            b_white: 4.0,
+        };
+        let (red, green, blue) = gamma::generate_curves(params);
+        for curve in [&red, &green, &blue] {
+            assert!(curve.iter().all(|value| *value <= 1023));
+            assert!(curve.windows(2).all(|pair| pair[0] <= pair[1]));
+        }
+    }
 }

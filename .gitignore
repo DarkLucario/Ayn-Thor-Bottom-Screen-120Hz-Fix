@@ -1,4 +1,7 @@
 /target/
+android/build/
+android/debug.keystore
+*.apk.idsig
 *.img
 *.dtsi
 .DS_Store
