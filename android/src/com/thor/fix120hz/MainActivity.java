@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -25,6 +26,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -36,16 +39,9 @@ public class MainActivity extends Activity {
         System.loadLibrary("thor_120hz");
     }
 
-    private static final String PREF_SAVE_DIR = "save_dir";
-    private static final String DEFAULT_SAVE_DIR = "/data/local/tmp";
-
-    private String getSaveDir() {
-        return getPreferences(MODE_PRIVATE).getString(PREF_SAVE_DIR, DEFAULT_SAVE_DIR);
-    }
-
-    private void setSaveDir(String dir) {
-        getPreferences(MODE_PRIVATE).edit().putString(PREF_SAVE_DIR, dir).apply();
-    }
+    private static final int REQUEST_SAVE_SH = 4101;
+    private static final int REQUEST_LOAD_SH = 4102;
+    private String pendingShScript;
 
     private native int[] nativeStockCurves();
     private native int[] nativeComputeCurves(
@@ -530,97 +526,22 @@ public class MainActivity extends Activity {
         else statusText.setText("Sliders reset to stock (75)");
     }
 
-    private void showFolderPicker(final String curDir, final Runnable onChosen) {
-        statusText.setText("Listing " + curDir + "...");
-        new Thread(() -> {
-            List<String> dirs = new ArrayList<>();
-            if (!"/".equals(curDir)) {
-                dirs.add(".. (Parent)");
-            }
-            try {
-                Process p = new ProcessBuilder("su", "-c", "ls -1p '" + curDir.replace("'", "'\\''") + "' 2>/dev/null").start();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        line = line.trim();
-                        if (line.endsWith("/") && !line.equals("./") && !line.equals("../")) {
-                            dirs.add(line.substring(0, line.length() - 1));
-                        }
-                    }
-                }
-                p.waitFor();
-            } catch (Exception ignored) {}
-            final String[] items = dirs.toArray(new String[0]);
-            runOnUiThread(() -> {
-                AlertDialog.Builder b = new AlertDialog.Builder(this)
-                    .setTitle("Folder: " + curDir)
-                    .setItems(items, (d, which) -> {
-                        String chosen = items[which];
-                        if (".. (Parent)".equals(chosen)) {
-                            File parent = new File(curDir).getParentFile();
-                            showFolderPicker(parent != null ? parent.getAbsolutePath() : "/", onChosen);
-                        } else {
-                            String next = "/".equals(curDir) ? ("/" + chosen) : (curDir + "/" + chosen);
-                            showFolderPicker(next, onChosen);
-                        }
-                    })
-                    .setPositiveButton("Use This Folder", (d, w) -> {
-                        setSaveDir(curDir);
-                        statusText.setText("Save folder: " + curDir);
-                        if (onChosen != null) onChosen.run();
-                    })
-                    .setNeutralButton("+ New Folder", (d, w) -> promptNewFolder(curDir, onChosen))
-                    .setNegativeButton("Cancel", null);
-                b.show();
-            });
-        }).start();
-    }
-
-    private void promptNewFolder(final String curDir, final Runnable onChosen) {
-        final EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint("ThorRescreen");
-        new AlertDialog.Builder(this)
-            .setTitle("New Folder in " + curDir)
-            .setView(input)
-            .setPositiveButton("Create", (d, w) -> {
-                String name = input.getText().toString().trim().replace("/", "");
-                if (name.isEmpty()) {
-                    showFolderPicker(curDir, onChosen);
-                    return;
-                }
-                final String next = "/".equals(curDir) ? ("/" + name) : (curDir + "/" + name);
-                new Thread(() -> {
-                    try {
-                        Process p = new ProcessBuilder("su", "-c", "mkdir -p '" + next.replace("'", "'\\''") + "'").start();
-                        p.waitFor();
-                    } catch (Exception ignored) {}
-                    runOnUiThread(() -> showFolderPicker(next, onChosen));
-                }).start();
-            })
-            .setNegativeButton("Cancel", (d, w) -> showFolderPicker(curDir, onChosen))
-            .show();
-    }
-
     private void saveSh() {
         final boolean top = isTopTab;
-        final String dir = getSaveDir();
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setText(top ? "apply_top_curve.sh" : "apply_120hz_fix.sh");
 
         new AlertDialog.Builder(this)
             .setTitle("Save .sh Profile")
-            .setMessage("Folder: " + dir)
+            .setMessage("Choose where to save the script. It will be visible in your file explorer.")
             .setView(input)
             .setPositiveButton("Save", (d, w) -> {
                 String name = input.getText().toString().trim().replace("/", "");
                 if (name.isEmpty()) name = top ? "apply_top_curve.sh" : "apply_120hz_fix.sh";
                 if (!name.endsWith(".sh")) name += ".sh";
-                String targetPath = ("/".equals(dir) ? "" : dir) + "/" + name;
-
                 int[] v = activeVals();
-                String script = top
+                pendingShScript = top
                     ? nativeTopBuildShScript(
                         s(v, 0),
                         s(v, 1), s(v, 2), s(v, 3), s(v, 4),
@@ -633,91 +554,63 @@ public class MainActivity extends Activity {
                         s(v, 5), s(v, 6), s(v, 7), s(v, 8),
                         s(v, 9), s(v, 10), s(v, 11), s(v, 12)
                     );
-                File tmp = new File(getCacheDir(), "save_profile.sh");
-                try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                    fos.write(script.getBytes(StandardCharsets.UTF_8));
-                } catch (Exception e) {
-                    statusText.setText("Save failed: " + e.getMessage());
-                    return;
-                }
-                String safeDir = dir.replace("'", "'\\''");
-                String safeTarget = targetPath.replace("'", "'\\''");
-                runSu(
-                    "mkdir -p '" + safeDir + "' && cp '" + tmp.getAbsolutePath() + "' '" + safeTarget + "' && chmod 755 '" + safeTarget + "'",
-                    "Saved " + targetPath
-                );
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(intent, REQUEST_SAVE_SH);
             })
-            .setNeutralButton("Change Folder", (d, w) -> showFolderPicker(dir, this::saveSh))
             .setNegativeButton("Cancel", null)
             .show();
     }
 
     private void loadSaved() {
-        final String dir = getSaveDir();
-        statusText.setText("Scanning " + dir + "...");
-        new Thread(() -> {
-            List<String> files = new ArrayList<>();
-            try {
-                String safeDir = dir.replace("'", "'\\''");
-                Process p = new ProcessBuilder("su", "-c", "ls -1 '" + safeDir + "'/*.sh 2>/dev/null").start();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        line = line.trim();
-                        if (!line.isEmpty()) {
-                            files.add(new File(line).getName());
-                        }
-                    }
-                }
-                p.waitFor();
-            } catch (Exception ignored) {}
-            final String[] items = files.toArray(new String[0]);
-            runOnUiThread(() -> {
-                AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                    .setTitle("Load .sh (" + dir + ")")
-                    .setNeutralButton("Change Folder", (d, w) -> showFolderPicker(dir, this::loadSaved))
-                    .setNegativeButton("Cancel", null);
-                if (items.length == 0) {
-                    dlg.setMessage("No .sh files found in " + dir);
-                } else {
-                    dlg.setItems(items, (d, which) -> {
-                        String path = ("/".equals(dir) ? "" : dir) + "/" + items[which];
-                        loadShFile(path);
-                    });
-                }
-                dlg.show();
-            });
-        }).start();
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        // Shell scripts are commonly reported as application/octet-stream by document providers.
+        statusText.setText("Choose a saved .sh profile");
+        startActivityForResult(intent, REQUEST_LOAD_SH);
     }
 
-    private void loadShFile(final String targetPath) {
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        if (requestCode == REQUEST_SAVE_SH) {
+            final String script = pendingShScript;
+            pendingShScript = null;
+            if (script == null) return;
+            new Thread(() -> {
+                String err = null;
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "w")) {
+                    if (out == null) throw new IllegalStateException("Could not open destination");
+                    out.write(script.getBytes(StandardCharsets.UTF_8));
+                } catch (Exception e) { err = e.getMessage(); }
+                final String result = err;
+                runOnUiThread(() -> statusText.setText(result == null ? "Saved profile to " + uri : "Save failed: " + result));
+            }).start();
+        } else if (requestCode == REQUEST_LOAD_SH) {
+            loadShFile(uri);
+        }
+    }
+
+    private void loadShFile(final Uri uri) {
         final boolean top = isTopTab;
-        File tmp = new File(getCacheDir(), top ? "loaded_top.sh" : "loaded_120hz.sh");
         new Thread(() -> {
             String err = null;
             double[] parsed = null;
             try {
-                Process p = new ProcessBuilder("su", "-c", "cat '" + targetPath.replace("'", "'\\''") + "'").start();
-                try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                    byte[] buf = new byte[4096];
-                    int n;
-                    while ((n = p.getInputStream().read(buf)) > 0) fos.write(buf, 0, n);
+                StringBuilder contents = new StringBuilder();
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8);
+                     BufferedReader br = new BufferedReader(reader)) {
+                    String line;
+                    while ((line = br.readLine()) != null) contents.append(line).append('\n');
                 }
-                if (p.waitFor() != 0) err = "Could not read " + targetPath;
-                else {
-                    byte[] raw = new byte[(int) tmp.length()];
-                    try (FileInputStream fis = new FileInputStream(tmp)) {
-                        int off = 0;
-                        while (off < raw.length) {
-                            int r = fis.read(raw, off, raw.length - off);
-                            if (r < 0) break;
-                            off += r;
-                        }
-                    }
-                    String txt = new String(raw, StandardCharsets.UTF_8);
-                    parsed = top ? nativeTopParseShCurves(txt) : nativeParseShCurves(txt);
-                    if (parsed == null || parsed.length != 13) err = "Invalid curve in " + targetPath;
-                }
+                parsed = top ? nativeTopParseShCurves(contents.toString()) : nativeParseShCurves(contents.toString());
+                if (parsed == null || parsed.length != 13) err = "Invalid curve in selected file";
             } catch (Exception e) {
                 err = e.getMessage();
             }
@@ -734,7 +627,7 @@ public class MainActivity extends Activity {
                 }
                 syncSliders();
                 if (autoBox.isChecked()) applyCurve(false);
-                else statusText.setText("Loaded " + targetPath);
+                else statusText.setText("Loaded selected profile");
             });
         }).start();
     }

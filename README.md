@@ -3,9 +3,7 @@ Top Panel (ICNA3520) Bottom Panel (CH13726A)
 
 ![Version](https://img.shields.io/badge/version-0.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-<a href="https://buymeacoffee.com/darklucario"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
-
-> **AI-assisted disclaimer:** this was built with substantial help from AI coding assistants. AI tools helped write and review much of the code, documentation, release notes and promo material. The maintainer directed the work, and tested the results on a real device. Expect bugs, check results before relying on them, and report problems on the Issue Tracker.
+> This project was developed with AI assistance. Review results before relying on them, and report problems on the Issue Tracker.
 
 Thor Rescreen — Summary
 
@@ -76,5 +74,5 @@ Balances 120 Hz Color & Brightness Without Host LUTs: apply_120hz_fix.sh switche
 Live Tuning & Permanent DTBO Baking (live_tuner.py + dtbo_baker.py):
 
 Live Tuner: Provides Master Brightness and Low / Mid / High White. (taps 1, 17, 33) R/G/B sliders with a live 34-tap curve preview that pushes updates in real time without screen-off flicker.
-Save / Load .sh: Exports or reloads your custom curve in apply_120hz_fix.sh.
+Save / Load .sh: Save opens Android's system file picker so the script can be placed in Downloads or another shared folder visible to regular file explorers. Load opens the same picker to select a saved profile from shared storage.
 Bake to DTBO: Exports a .dtsi snippet and rebuilds a patched dtbo_patched<slot>.img (backing up dtbo_stock<slot>.img first) so the F0 52 gamma tables can be flashed permanently into qcom,mdss-dsi-bypass-ram-command and qcom,mdss-dsi-ram-command.
