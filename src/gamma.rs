@@ -257,7 +257,7 @@ pub fn scale_icna_curve_3pt(
     stock: &[u16; 20],
     low_s: f64,
     mid_s: f64,
-    _high_s: f64,
+    _high_s: f64, // Retained for shared TuneParams/JNI; the Top panel has no separate High anchor.
     white_s: f64,
     master: f64,
 ) -> [u16; 20] {

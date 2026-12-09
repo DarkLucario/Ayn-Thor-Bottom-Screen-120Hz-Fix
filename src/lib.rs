@@ -85,4 +85,20 @@ mod tests {
             assert!(curve.windows(2).all(|pair| pair[0] <= pair[1]));
         }
     }
+
+    #[test]
+    fn top_curve_uses_low_mid_white_anchors_without_high_controls() {
+        let base = gamma::TuneParams::default();
+        let baseline = gamma::generate_icna_curves(base);
+
+        let mut changed_high = base;
+        changed_high.r_high = 0.1;
+        changed_high.g_high = 1.4;
+        changed_high.b_high = 0.2;
+        assert_eq!(baseline, gamma::generate_icna_curves(changed_high));
+
+        let mut changed_mid = base;
+        changed_mid.r_mid += 0.25;
+        assert_ne!(baseline.0, gamma::generate_icna_curves(changed_mid).0);
+    }
 }

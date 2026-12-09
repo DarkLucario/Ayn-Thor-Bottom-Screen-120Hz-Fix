@@ -11,7 +11,7 @@ Thor Rescreen (com.thor.fix120hz) is a pure-Rust (std + JNI) Android display gam
 
 Panel Controls & Curve Structure
 
-All sliders use a 1–100 scale where 75 = Stock (1.000) — values below 75 darken and values above 75 brighten. Both panels are organized into 5 sections with 13 sliders:
+All controls use a 1–100 scale where 75 = Stock (1.000) — values below 75 darken and values above 75 brighten. Both panels have Master Brightness and separate Red, Green, and Blue White controls. The Bottom panel also exposes Low, Mid, and High controls for each color; the Top panel exposes Low and Mid controls because its calibrated curve uses three anchors.
 
 Master Brightness: Scales the entire curve uniformly.
 Whites (separated): Red White, Green White, Blue White (peak white: tap 33 on Bottom / brightness index 19 on Top).
@@ -19,7 +19,7 @@ Reds: Red Low, Red Mid, Red High
 Greens: Green Low, Green Mid, Green High
 Blues: Blue Low, Blue Mid, Blue High
 Bottom (CH13726A, 34 taps 0..33): Smooth raised-cosine blend across Low (tap 1) → Mid (tap 9) → High (tap 19) → White (tap 33) (tap 0 fixed at 0).
-Top (ICNA3520, 20 taps 0..19): Hardware registers (9f=0x0a 0xb9..0xbe) are converted into non-inverted brightness space (2047 - reg[19 - j]) so the graph and sliders behave identically to Bottom, blended across Low (0) → Mid (5) → High (11) → White (19).
+Top (ICNA3520, 20 taps 0..19): Hardware registers (`9f=0x0a`, `0xb9..0xbe`) are converted into non-inverted brightness space (`2047 - reg[19 - j]`). Its curve blends across Low (tap 0) → Mid (tap 9) → White (tap 19). The Top panel does not show a High control because its curve uses no separate High anchor.
 Stock Settings & 120 Hz Defaults
 Stock (75 on all sliders):
 Tapping Stock resets all sliders on the active tab to 75 (1.000 stock factory curve: R60/G60/B60 on Bottom, ICNA_STOCK on Top).

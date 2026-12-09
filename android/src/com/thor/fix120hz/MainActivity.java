@@ -120,6 +120,8 @@ public class MainActivity extends Activity {
     private LinearLayout row3Layout;
     private SeekBar[] bars = new SeekBar[13];
     private TextView[] valLabels = new TextView[13];
+    private TextView[] sliderNameLabels = new TextView[13];
+    private LinearLayout[] sliderRows = new LinearLayout[13];
     private CurveView curveView;
     private CheckBox autoBox;
     private CheckBox bgBox;
@@ -221,6 +223,7 @@ public class MainActivity extends Activity {
                 TextView lbl = new TextView(this);
                 lbl.setText(names[idx]);
                 lbl.setWidth(360);
+                sliderNameLabels[idx] = lbl;
                 row.addView(lbl);
 
                 TextView vLbl = new TextView(this);
@@ -247,6 +250,7 @@ public class MainActivity extends Activity {
                         if (fromUser) {
                             int[] cur = activeVals();
                             cur[idx] = progress + 1;
+                            if (isTopTab && (idx == 2 || idx == 6 || idx == 10)) cur[idx + 1] = cur[idx];
                             persistCurveValues(isTopTab);
                             syncWakeCommands();
                             valLabels[idx].setText(String.valueOf(cur[idx]));
@@ -261,6 +265,7 @@ public class MainActivity extends Activity {
                 });
 
                 root.addView(row);
+                sliderRows[idx] = row;
             }
         }
 
@@ -438,6 +443,7 @@ public class MainActivity extends Activity {
     private void switchTab(boolean top) {
         isTopTab = top;
         getPreferences(MODE_PRIVATE).edit().putBoolean("active_top_tab", top).apply();
+        syncPanelControls();
         tabBottomBtn.setEnabled(top);
         tabTopBtn.setEnabled(!top);
         initBtn.setVisibility(top ? android.view.View.GONE : android.view.View.VISIBLE);
@@ -445,8 +451,23 @@ public class MainActivity extends Activity {
         row3Layout.setVisibility(top ? android.view.View.VISIBLE : android.view.View.GONE);
         syncSliders();
         statusText.setText(top
-            ? "Top Screen (ICNA3520 / DSI-1): 75 = Stock. Higher = brighter, lower = darker."
+            ? "Top Screen (ICNA3520 / DSI-1): Low tap 0, Mid tap 9, White tap 19. 75 = Stock."
             : "Bottom Screen (CH13726A / DSI-2): 75 = Stock. Tap 'Init 120Hz' after boot/wake.");
+    }
+
+    private void syncPanelControls() {
+        String[] colors = new String[]{"Red", "Green", "Blue"};
+        for (int channel = 0; channel < colors.length; channel++) {
+            int base = 1 + channel * 4;
+            sliderNameLabels[base].setText(colors[channel] + " Low (tap " + (isTopTab ? "0" : "1") + ")");
+            sliderNameLabels[base + 1].setText(colors[channel] + " Mid (tap 9)");
+            sliderNameLabels[base + 2].setText(colors[channel] + " High (tap 19)");
+            sliderNameLabels[base + 3].setText(colors[channel] + " White (tap " + (isTopTab ? "19" : "33") + ")");
+            sliderRows[base + 2].setVisibility(isTopTab ? View.GONE : View.VISIBLE);
+            if (isTopTab) {
+                valsTop[base + 2] = valsTop[base + 1];
+            }
+        }
     }
 
     private void refreshPlot() {
@@ -492,6 +513,11 @@ public class MainActivity extends Activity {
         } catch (NumberFormatException ignored) {
             return;
         }
+        if (destination == valsTop) {
+            restored[3] = restored[2];
+            restored[7] = restored[6];
+            restored[11] = restored[10];
+        }
         System.arraycopy(restored, 0, destination, 0, destination.length);
     }
 
@@ -500,7 +526,9 @@ public class MainActivity extends Activity {
         int[] values = top ? valsTop : valsBottom;
         for (int i = 0; i < values.length; i++) {
             if (i > 0) encoded.append(',');
-            encoded.append(values[i]);
+            int value = values[i];
+            if (top && (i == 3 || i == 7 || i == 11)) value = values[i - 1];
+            encoded.append(value);
         }
         getPreferences(MODE_PRIVATE).edit()
             .putString(top ? PREF_TOP_CURVE : PREF_BOTTOM_CURVE, encoded.toString())
@@ -671,17 +699,28 @@ public class MainActivity extends Activity {
         return segment != null ? segment : "Selected profile";
     }
 
-    private String profileSummary(int[] values) {
+    private String profileSummary(boolean top, int[] values) {
+        if (top) {
+            return "Master: " + values[0] + "\n"
+                + "Red (low / mid / white, taps 0 / 9 / 19): " + values[1] + " / " + values[2] + " / " + values[4] + "\n"
+                + "Green (low / mid / white, taps 0 / 9 / 19): " + values[5] + " / " + values[6] + " / " + values[8] + "\n"
+                + "Blue (low / mid / white, taps 0 / 9 / 19): " + values[9] + " / " + values[10] + " / " + values[12];
+        }
         return "Master: " + values[0] + "\n"
-            + "Red (low / mid / high / white): " + values[1] + " / " + values[2] + " / " + values[3] + " / " + values[4] + "\n"
-            + "Green (low / mid / high / white): " + values[5] + " / " + values[6] + " / " + values[7] + " / " + values[8] + "\n"
-            + "Blue (low / mid / high / white): " + values[9] + " / " + values[10] + " / " + values[11] + " / " + values[12];
+            + "Red (low / mid / high / white, taps 1 / 9 / 19 / 33): " + values[1] + " / " + values[2] + " / " + values[3] + " / " + values[4] + "\n"
+            + "Green (low / mid / high / white, taps 1 / 9 / 19 / 33): " + values[5] + " / " + values[6] + " / " + values[7] + " / " + values[8] + "\n"
+            + "Blue (low / mid / high / white, taps 1 / 9 / 19 / 33): " + values[9] + " / " + values[10] + " / " + values[11] + " / " + values[12];
     }
 
     private void acceptLoadedProfile(boolean top, double[] parsed, boolean applyNow) {
         if (isTopTab != top) switchTab(top);
         int[] destination = top ? valsTop : valsBottom;
         int[] values = profileValues(parsed);
+        if (top) {
+            values[3] = values[2];
+            values[7] = values[6];
+            values[11] = values[10];
+        }
         System.arraycopy(values, 0, destination, 0, destination.length);
         persistCurveValues(top);
         syncWakeCommands();
@@ -695,7 +734,7 @@ public class MainActivity extends Activity {
         String panel = top ? "Top (ICNA3520)" : "Bottom (CH13726A)";
         new AlertDialog.Builder(this)
             .setTitle("Preview " + name)
-            .setMessage("Target panel: " + panel + "\n\n" + profileSummary(values)
+            .setMessage("Target panel: " + panel + "\n\n" + profileSummary(top, values)
                 + "\n\nChoose whether to apply this profile now or only load its values into the sliders.")
             .setPositiveButton("Apply Profile", (dialog, which) -> acceptLoadedProfile(top, parsed, true))
             .setNegativeButton("Load Only", (dialog, which) -> acceptLoadedProfile(top, parsed, false))
