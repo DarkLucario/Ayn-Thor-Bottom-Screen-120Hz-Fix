@@ -1,7 +1,7 @@
 # Thor Rescreen - Oled Panel Controller
 Top Panel (ICNA3520) Bottom Panel (CH13726A)
 
-![Version](https://img.shields.io/badge/version-1.1-blue)
+![Version](https://img.shields.io/badge/version-0.4-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 > This project was developed with AI assistance. Review results before relying on them, and report problems on the Issue Tracker.
 

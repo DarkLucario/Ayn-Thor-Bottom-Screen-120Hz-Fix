@@ -1,4 +1,4 @@
-# Thor Rescreen release 1.1
+# Thor Rescreen release 0.4
 
 This release contains the Android app and helper tools for the AYN Thor display panels.
 
