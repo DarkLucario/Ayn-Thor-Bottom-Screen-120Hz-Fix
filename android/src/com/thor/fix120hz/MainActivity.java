@@ -451,7 +451,7 @@ public class MainActivity extends Activity {
         row3Layout.setVisibility(top ? android.view.View.VISIBLE : android.view.View.GONE);
         syncSliders();
         statusText.setText(top
-            ? "Top Screen (ICNA3520 / DSI-1): Low tap 0, Mid tap 9, White tap 19. 75 = Stock."
+            ? "Top Screen (ICNA3520 / DSI-1): Low, Mid, and White controls. 75 = Stock."
             : "Bottom Screen (CH13726A / DSI-2): 75 = Stock. Tap 'Init 120Hz' after boot/wake.");
     }
 
@@ -459,10 +459,10 @@ public class MainActivity extends Activity {
         String[] colors = new String[]{"Red", "Green", "Blue"};
         for (int channel = 0; channel < colors.length; channel++) {
             int base = 1 + channel * 4;
-            sliderNameLabels[base].setText(colors[channel] + " Low (tap " + (isTopTab ? "0" : "1") + ")");
-            sliderNameLabels[base + 1].setText(colors[channel] + " Mid (tap 9)");
-            sliderNameLabels[base + 2].setText(colors[channel] + " High (tap 19)");
-            sliderNameLabels[base + 3].setText(colors[channel] + " White (tap " + (isTopTab ? "19" : "33") + ")");
+            sliderNameLabels[base].setText(colors[channel] + " Low");
+            sliderNameLabels[base + 1].setText(colors[channel] + " Mid");
+            sliderNameLabels[base + 2].setText(colors[channel] + " High");
+            sliderNameLabels[base + 3].setText(colors[channel] + " White");
             sliderRows[base + 2].setVisibility(isTopTab ? View.GONE : View.VISIBLE);
             if (isTopTab) {
                 valsTop[base + 2] = valsTop[base + 1];
@@ -702,14 +702,14 @@ public class MainActivity extends Activity {
     private String profileSummary(boolean top, int[] values) {
         if (top) {
             return "Master: " + values[0] + "\n"
-                + "Red (low / mid / white, taps 0 / 9 / 19): " + values[1] + " / " + values[2] + " / " + values[4] + "\n"
-                + "Green (low / mid / white, taps 0 / 9 / 19): " + values[5] + " / " + values[6] + " / " + values[8] + "\n"
-                + "Blue (low / mid / white, taps 0 / 9 / 19): " + values[9] + " / " + values[10] + " / " + values[12];
+                + "Red (low / mid / white): " + values[1] + " / " + values[2] + " / " + values[4] + "\n"
+                + "Green (low / mid / white): " + values[5] + " / " + values[6] + " / " + values[8] + "\n"
+                + "Blue (low / mid / white): " + values[9] + " / " + values[10] + " / " + values[12];
         }
         return "Master: " + values[0] + "\n"
-            + "Red (low / mid / high / white, taps 1 / 9 / 19 / 33): " + values[1] + " / " + values[2] + " / " + values[3] + " / " + values[4] + "\n"
-            + "Green (low / mid / high / white, taps 1 / 9 / 19 / 33): " + values[5] + " / " + values[6] + " / " + values[7] + " / " + values[8] + "\n"
-            + "Blue (low / mid / high / white, taps 1 / 9 / 19 / 33): " + values[9] + " / " + values[10] + " / " + values[11] + " / " + values[12];
+            + "Red (low / mid / high / white): " + values[1] + " / " + values[2] + " / " + values[3] + " / " + values[4] + "\n"
+            + "Green (low / mid / high / white): " + values[5] + " / " + values[6] + " / " + values[7] + " / " + values[8] + "\n"
+            + "Blue (low / mid / high / white): " + values[9] + " / " + values[10] + " / " + values[11] + " / " + values[12];
     }
 
     private void acceptLoadedProfile(boolean top, double[] parsed, boolean applyNow) {
