@@ -1,6 +1,6 @@
 [package]
 name = "thor-120hz"
-version = "0.1.0"
+version = "1.1.0"
 edition = "2021"
 description = "AYN Thor CH13726A 120Hz RAM-bypass gamma tuner and DTBO patcher"
 
